@@ -71,12 +71,17 @@ export default function ProfileList({
                 <div className="profile-main">
                   <span className={`connection-dot${connected ? " active" : ""}`} aria-hidden="true" />
                   <span className="profile-copy">
-                    <strong>{profile.name}</strong>
-                    <span>{profile.username}@{profile.host}</span>
-                    <small>{profile.authMethod === "password" ? "密码认证" : "私钥认证"} · {profile.port}</small>
+                    <strong title={profile.name}>{profile.name}</strong>
+                    <span title={profile.host}>{profile.host}</span>
                   </span>
                 </div>
                 <div className="profile-actions">
+                  <button type="button" className="icon-button" onClick={() => onEdit(profile)} aria-label={`编辑 ${profile.name}`} title="编辑">
+                    <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m13.9 3.4 2.7 2.7-8.8 8.8-3.5.8.8-3.5 8.8-8.8Zm-1.4 1.4-6.6 6.6-.3 1.4 1.4-.3 6.6-6.6-1.1-1.1Z" /></svg>
+                  </button>
+                  <button type="button" className="icon-button danger-hover" onClick={() => onDelete(profile)} aria-label={`删除 ${profile.name}`} title="删除">
+                    <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 2.8h6l.7 1.4h3.1v1.4H3.2V4.2h3.1L7 2.8Zm-2.2 4.2h10.4l-.7 10.2H5.5L4.8 7Zm3 2v6h1.4V9H7.8Zm3 0v6h1.4V9h-1.4Z" /></svg>
+                  </button>
                   <button
                     type="button"
                     className="text-button"
@@ -84,12 +89,6 @@ export default function ProfileList({
                     aria-label={`${connected ? "新开连接" : "连接到"} ${profile.name}`}
                   >
                     {connected ? "新开连接" : "连接"}
-                  </button>
-                  <button type="button" className="icon-button" onClick={() => onEdit(profile)} aria-label={`编辑 ${profile.name}`} title="编辑">
-                    <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m13.9 3.4 2.7 2.7-8.8 8.8-3.5.8.8-3.5 8.8-8.8Zm-1.4 1.4-6.6 6.6-.3 1.4 1.4-.3 6.6-6.6-1.1-1.1Z" /></svg>
-                  </button>
-                  <button type="button" className="icon-button danger-hover" onClick={() => onDelete(profile)} aria-label={`删除 ${profile.name}`} title="删除">
-                    <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 2.8h6l.7 1.4h3.1v1.4H3.2V4.2h3.1L7 2.8Zm-2.2 4.2h10.4l-.7 10.2H5.5L4.8 7Zm3 2v6h1.4V9H7.8Zm3 0v6h1.4V9h-1.4Z" /></svg>
                   </button>
                 </div>
               </article>
