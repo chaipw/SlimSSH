@@ -1,4 +1,3 @@
-import { useState } from "react";
 import type { ProfileView } from "../types";
 
 interface ProfileListProps {
@@ -9,6 +8,10 @@ interface ProfileListProps {
   onEdit: (profile: ProfileView) => void;
   onDelete: (profile: ProfileView) => void;
   onConnect: (profile: ProfileView) => void;
+  query: string;
+  onQueryChange: (query: string) => void;
+  searchOpen: boolean;
+  onCloseSearch: () => void;
 }
 
 export default function ProfileList({
@@ -19,8 +22,11 @@ export default function ProfileList({
   onEdit,
   onDelete,
   onConnect,
+  query,
+  onQueryChange,
+  searchOpen,
+  onCloseSearch,
 }: ProfileListProps) {
-  const [query, setQuery] = useState("");
   const filter = query.trim().toLowerCase();
   const visibleProfiles = profiles.filter((profile) =>
     profile.name.toLowerCase().includes(filter) || profile.host.toLowerCase().includes(filter),
@@ -28,26 +34,25 @@ export default function ProfileList({
 
   return (
     <div className="sidebar-pane" role="region" aria-label="SSH 连接列表">
-      <div className="sidebar-heading">
-        <div>
-          <p className="eyebrow">CONNECTIONS</p>
-          <h1>连接</h1>
+      {searchOpen && (
+        <div className="profile-search">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4" /><path d="m10 10 3 3" /></svg>
+          <input
+            type="search"
+            aria-label="搜索连接"
+            placeholder="搜索连接名或 IP"
+            value={query}
+            autoFocus
+            onChange={(event) => onQueryChange(event.currentTarget.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                event.preventDefault();
+                onCloseSearch();
+              }
+            }}
+          />
         </div>
-        <button type="button" className="button button-small" onClick={onNew}>
-          <span aria-hidden="true">＋</span> 新建
-        </button>
-      </div>
-
-      <div className="profile-search">
-        <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4" /><path d="m10 10 3 3" /></svg>
-        <input
-          type="search"
-          aria-label="搜索连接"
-          placeholder="搜索连接名或 IP"
-          value={query}
-          onChange={(event) => setQuery(event.currentTarget.value)}
-        />
-      </div>
+      )}
 
       <div className="profile-list">
         {loading ? (
@@ -70,10 +75,8 @@ export default function ProfileList({
               <article className={`profile-item${connected ? " is-connected" : ""}`} key={profile.id}>
                 <div className="profile-main">
                   <span className={`connection-dot${connected ? " active" : ""}`} aria-hidden="true" />
-                  <span className="profile-copy">
-                    <strong title={profile.name}>{profile.name}</strong>
-                    <span title={profile.host}>{profile.host}</span>
-                  </span>
+                  <strong className="profile-name" title={profile.name}>{profile.name}</strong>
+                  <span className="profile-host" title={profile.host}>{profile.host}</span>
                 </div>
                 <div className="profile-actions">
                   <button type="button" className="icon-button" onClick={() => onEdit(profile)} aria-label={`编辑 ${profile.name}`} title="编辑">
@@ -84,11 +87,12 @@ export default function ProfileList({
                   </button>
                   <button
                     type="button"
-                    className="text-button"
+                    className="icon-button connect-button"
                     onClick={() => onConnect(profile)}
                     aria-label={`${connected ? "新开连接" : "连接到"} ${profile.name}`}
+                    title={connected ? "新开连接" : "连接"}
                   >
-                    {connected ? "新开连接" : "连接"}
+                    <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h11M10.5 5.5 15 10l-4.5 4.5" /></svg>
                   </button>
                 </div>
               </article>

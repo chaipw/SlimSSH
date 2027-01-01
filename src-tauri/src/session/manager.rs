@@ -185,6 +185,15 @@ impl SessionManager {
         Ok(receiver)
     }
 
+    pub fn current_directory(
+        &self,
+        session_id: &str,
+    ) -> Result<oneshot::Receiver<Result<String, String>>, String> {
+        let (reply, receiver) = oneshot::channel();
+        self.send(session_id, ActorCommand::CurrentDirectory { reply })?;
+        Ok(receiver)
+    }
+
     pub fn transfer(
         &self,
         session_id: &str,

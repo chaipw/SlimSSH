@@ -1,19 +1,35 @@
 import { useEffect, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import appIcon from "../assets/app-icon.png";
 
 const isTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
-export type ThemeMode = "dark" | "light";
+export interface TitleBarConnection {
+  status: string;
+  detail: string;
+  warn: boolean;
+  ready: boolean;
+}
 
 interface TitleBarProps {
-  theme: ThemeMode;
-  onToggleTheme: () => void;
+  connection: TitleBarConnection | null;
   onOpenSettings: () => void;
   sidebarCollapsed: boolean;
   onToggleSidebar: () => void;
+  split: boolean;
+  canSplit: boolean;
+  onToggleSplit: () => void;
 }
 
-export default function TitleBar({ theme, onToggleTheme, onOpenSettings, sidebarCollapsed, onToggleSidebar }: TitleBarProps) {
+export default function TitleBar({
+  connection,
+  onOpenSettings,
+  sidebarCollapsed,
+  onToggleSidebar,
+  split,
+  canSplit,
+  onToggleSplit,
+}: TitleBarProps) {
   const [maximized, setMaximized] = useState(false);
   const [active, setActive] = useState(true);
 
@@ -24,7 +40,9 @@ export default function TitleBar({ theme, onToggleTheme, onOpenSettings, sidebar
 
     const sync = () => {
       void win.isMaximized().then((value) => {
-        if (!disposed) setMaximized(value);
+        if (disposed) return;
+        setMaximized(value);
+        document.documentElement.classList.toggle("is-maximized", value);
       }).catch(() => {});
     };
 
@@ -65,16 +83,16 @@ export default function TitleBar({ theme, onToggleTheme, onOpenSettings, sidebar
   return (
     <header className={`titlebar${active ? "" : " is-inactive"}`} data-tauri-drag-region>
       <div className="titlebar-brand" data-tauri-drag-region>
-        <div className="brand-mark" aria-hidden="true">&gt;_</div>
+        <img className="brand-mark" src={appIcon} alt="" aria-hidden="true" />
         <strong>SlimSSH</strong>
         <button type="button" className="window-control sidebar-toggle" onClick={onToggleSidebar}
           aria-label={sidebarCollapsed ? "展开侧栏" : "收起侧栏"}
           title={sidebarCollapsed ? "展开侧栏" : "收起侧栏"}
           aria-expanded={!sidebarCollapsed} aria-controls="slimssh-sidebar">
-          <svg viewBox="0 0 16 16" aria-hidden="true">
-            <rect x="1.5" y="2.5" width="13" height="11" rx="1" />
-            <path d="M5.5 3v10" />
-            <path d={sidebarCollapsed ? "m8 5.5 2.5 2.5L8 10.5" : "m11 5.5-2.5 2.5 2.5 2.5"} />
+          <svg viewBox="0 0 18 12" aria-hidden="true">
+            <path d="M4.6 2.2 1.6 6l3 3.8" />
+            <path d="M9.6 2.2 6.6 6l3 3.8" />
+            <path d="M14.6 2.2 11.6 6l3 3.8" />
           </svg>
         </button>
       </div>
@@ -85,27 +103,29 @@ export default function TitleBar({ theme, onToggleTheme, onOpenSettings, sidebar
         </svg>
         <span>设置</span>
       </button>
+      <button
+        type="button"
+        className="window-control split-toggle"
+        aria-pressed={split}
+        disabled={!canSplit}
+        onClick={onToggleSplit}
+        title={split ? "退出分屏" : "左右分屏"}
+      >
+        {split ? "退出分屏" : "左右分屏"}
+      </button>
       <div className="titlebar-drag" data-tauri-drag-region />
 
       <div className="window-controls">
-        <button
-          type="button"
-          className="window-control theme-toggle"
-          onClick={onToggleTheme}
-          aria-label={theme === "dark" ? "切换到浅色主题" : "切换到深色主题"}
-          title={theme === "dark" ? "切换到浅色主题" : "切换到深色主题"}
-        >
-          {theme === "dark" ? (
-            <svg viewBox="0 0 16 16" aria-hidden="true">
-              <circle cx="8" cy="8" r="3.2" />
-              <path d="M8 1v1.6M8 13.4V15M1 8h1.6M13.4 8H15M3.05 3.05l1.13 1.13M11.82 11.82l1.13 1.13M12.95 3.05l-1.13 1.13M4.18 11.82l-1.13 1.13" />
-            </svg>
-          ) : (
-            <svg viewBox="0 0 16 16" aria-hidden="true">
-              <path d="M13.5 9.8A5.8 5.8 0 0 1 6.2 2.5a5.8 5.8 0 1 0 7.3 7.3Z" />
-            </svg>
+        <div className={`connection-summary titlebar-connection${connection?.warn ? " amber" : connection?.ready ? " cyan" : ""}`}>
+          <span className={`summary-dot${connection?.warn ? " amber" : connection?.ready ? " cyan" : ""}`} aria-hidden="true" />
+          <span>{connection ? connection.status : "本地终端待命"}</span>
+          {connection && (
+            <>
+              <span className="summary-divider" aria-hidden="true" />
+              <code>{connection.detail}</code>
+            </>
           )}
-        </button>
+        </div>
         <button
           type="button"
           className="window-control"

@@ -74,6 +74,13 @@ pub enum SessionEvent {
     WorkingDirectory {
         path: String,
     },
+    Stats {
+        latency_ms: u64,
+        cpu_percent: Option<f64>,
+        memory_percent: f64,
+        memory_used_mb: u64,
+        memory_total_mb: u64,
+    },
     State {
         state: SessionState,
     },
