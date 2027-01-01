@@ -1,0 +1,49 @@
+name: Publish verified SlimSSH v0.1.3 Setup
+on:
+  push:
+    branches: [build/publish-setup-v0.1.3]
+    paths: [.github/workflows/publish-setup-v0.1.3.yml]
+permissions:
+  actions: read
+  contents: write
+concurrency:
+  group: publish-setup-v0.1.3
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN_ID: '53095338461'
+      TAG: v0.1.3
+      ASSET: SlimSSH-Setup-0.1.3.exe
+      SETUP_SHA256: 31d63022707466cd81ad142220a0e51e673810f954a39a0f98d91b855f58562c
+    steps:
+      - name: Download and verify existing build
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/setup"
+          gh run download "$RUN_ID" --name SlimSSH-Windows-x64 --dir "$RUNNER_TEMP/setup"
+          cd "$RUNNER_TEMP/setup"
+          printf '%s  %s\n' "$SETUP_SHA256" "$ASSET" | sha256sum --check
+      - name: Update Setup asset on existing Release
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/$GH_REPO/releases/tags/$TAG" | jq -e '.id == 492598917 and .tag_name == "v0.1.3" and .draft == false' >/dev/null
+          current="$(gh api "repos/$GH_REPO/releases/tags/$TAG" | jq -r --arg name "$ASSET" '.assets[] | select(.name == $name) | .digest')"
+          if [[ "$current" != "sha256:$SETUP_SHA256" ]]; then
+            gh release upload "$TAG" "$RUNNER_TEMP/setup/$ASSET" --clobber
+          fi
+      - name: Verify published download
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/published"
+          gh release download "$TAG" --pattern "$ASSET" --dir "$RUNNER_TEMP/published"
+          cd "$RUNNER_TEMP/published"
+          printf '%s  %s\n' "$SETUP_SHA256" "$ASSET" | sha256sum --check
+          gh api "repos/$GH_REPO/releases/tags/$TAG" | jq --arg name "$ASSET" '.assets[] | select(.name == $name) | {name,size,digest,browser_download_url}'
