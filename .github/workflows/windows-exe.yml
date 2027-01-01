@@ -1,0 +1,47 @@
+name: Package SlimSSH for Windows
+on:
+  push:
+    branches: [build/windows-exe]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: rustup default stable
+      - run: npm ci
+      - run: npm test
+      - run: npm run build:tauri -- --no-bundle
+      - name: Package with NSIS and generate checksums
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $nsis = 'C:\Program Files (x86)\NSIS\makensis.exe'
+          if (!(Test-Path $nsis)) {
+            choco install nsis -y --no-progress
+            if ($LASTEXITCODE) { throw 'NSIS installation failed' }
+          }
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          & $nsis installer\slimssh.nsi
+          if ($LASTEXITCODE) { throw 'Installer build failed' }
+          New-Item -ItemType Directory -Path out
+          Copy-Item src-tauri\target\release\slimssh.exe out\SlimSSH.exe
+          Copy-Item "installer\SlimSSH-Setup-$version.exe" out
+          Get-FileHash out\*.exe -Algorithm SHA256 | ForEach-Object {
+            "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)"
+          } | Set-Content out\SHA256SUMS.txt -Encoding ascii
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SlimSSH-Windows-x64
+          path: out/
+          if-no-files-found: error
