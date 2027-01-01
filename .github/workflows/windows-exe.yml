@@ -21,7 +21,7 @@ jobs:
         shell: pwsh
         run: |
           $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
-          if ((Get-Content package-lock.json -Raw | ConvertFrom-Json).version -ne $version) { throw 'package-lock version mismatch' }
+          if ((Get-Content package-lock.json -Raw | ConvertFrom-Json -AsHashtable).version -ne $version) { throw 'package-lock version mismatch' }
           if ((Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version -ne $version) { throw 'Tauri version mismatch' }
           if ((Get-Content src-tauri/Cargo.toml -Raw) -notmatch ('(?m)^version\s*=\s*"' + [regex]::Escape($version) + '"')) { throw 'Cargo version mismatch' }
           if ((Get-Content installer/slimssh.nsi -Raw) -notmatch ('!define APP_VERSION "' + [regex]::Escape($version) + '"')) { throw 'NSIS version mismatch' }
