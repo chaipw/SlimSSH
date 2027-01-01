@@ -6,7 +6,7 @@ import FileBrowser from "./FileBrowser";
 const mocks = vi.hoisted(() => ({
   list: vi.fn(),
   transfer: vi.fn(),
-  listen: vi.fn(), choose: vi.fn(), preview: vi.fn(),
+  listen: vi.fn(), choose: vi.fn(), preview: vi.fn(), currentDir: vi.fn(),
 }));
 
 vi.mock("@tauri-apps/api/core", () => ({ isTauri: () => true }));
@@ -16,6 +16,7 @@ vi.mock("@tauri-apps/api/webview", () => ({
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn(), save: vi.fn() }));
 vi.mock("../lib/ipc", () => ({
   errorMessage: String, chooseDownloadPath: mocks.choose, previewFile: mocks.preview,
+  sessionCurrentDir: mocks.currentDir,
   sessionListDir: mocks.list,
   sessionTransfer: mocks.transfer,
 }));
@@ -81,6 +82,38 @@ it("selects on click, opens on double click, and saves the right-clicked name", 
   } finally {
     await act(async () => root.unmount());
     rootNode.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("refreshes to the live terminal directory and navigates to typed paths", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const mount = document.createElement("div");
+  document.body.append(mount);
+  const root = createRoot(mount);
+  mocks.list.mockReset().mockImplementation((_id, path) => Promise.resolve({ path, entries: [] }));
+  mocks.currentDir.mockReset().mockResolvedValue("/data/log");
+  try {
+    await act(async () => root.render(<FileBrowser backendId="one" connected workingDirectory="/root" />));
+    expect(mocks.list).toHaveBeenLastCalledWith("one", "/root");
+    await act(async () => mount.querySelector<HTMLButtonElement>(".file-refresh")!.click());
+    expect(mocks.currentDir).toHaveBeenCalledWith("one");
+    expect(mocks.list).toHaveBeenLastCalledWith("one", "/data/log");
+    await act(async () => mount.querySelector<HTMLElement>(".file-path-space")!.click());
+    const input = mount.querySelector<HTMLInputElement>(".file-path-input")!;
+    expect(input.value).toBe("/data/log/");
+    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    await act(async () => {
+      setValue.call(input, "/var/log");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => {
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
+    expect(mocks.list).toHaveBeenLastCalledWith("one", "/var/log");
+  } finally {
+    await act(async () => root.unmount());
+    mount.remove();
     vi.unstubAllGlobals();
   }
 });

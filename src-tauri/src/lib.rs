@@ -54,6 +54,7 @@ pub fn run() {
             commands::session_open,
             commands::session_input,
             commands::session_list_dir,
+            commands::session_current_dir,
             commands::session_transfer,
             commands::choose_download_path,
             commands::preview_file,

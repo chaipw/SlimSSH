@@ -34,7 +34,7 @@ use crate::{
 };
 
 use super::{
-    directory::find_shell,
+    directory::{active_shell, find_shell},
     manager::{ManagerInner, SessionControl},
     output::OutputBuffer,
     transfer::{Transfer, TransferProgress},
@@ -55,6 +55,9 @@ pub(super) enum ActorCommand {
     ListDir {
         path: String,
         reply: oneshot::Sender<Result<RemoteDirectory, String>>,
+    },
+    CurrentDirectory {
+        reply: oneshot::Sender<Result<String, String>>,
     },
     Transfer {
         transfer: Transfer,
@@ -530,6 +533,7 @@ pub(super) async fn run(
     if channel.is_some() {
         if let Some(handle) = ssh.as_ref() {
             let handle = handle.clone();
+            let stats_handle = handle.clone();
             let directory_events = events.clone();
             let cancellation = control.cancellation.clone();
             tokio::spawn(async move {
@@ -538,15 +542,10 @@ pub(super) async fn run(
                     _ = cancellation.cancelled() => return,
                     result = setup => match result { Ok(sftp) => sftp, Err(_) => return },
                 };
-                let pid = tokio::select! {
-                    _ = cancellation.cancelled() => return,
-                    result = timeout(Duration::from_secs(3), find_shell(&sftp)) => match result {
-                        Ok(Ok(pid)) => pid,
-                        _ => { let _ = sftp.close().await; return; }
-                    },
-                };
                 let mut tick = interval(Duration::from_millis(600));
                 tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
+                let mut pid: Option<u32> = None;
+                let mut retry_at = Instant::now();
                 let mut previous = String::new();
                 let mut failures = 0;
                 loop {
@@ -554,9 +553,28 @@ pub(super) async fn run(
                         _ = cancellation.cancelled() => break,
                         _ = tick.tick() => {},
                     }
+                    if pid.is_none() {
+                        if Instant::now() < retry_at {
+                            continue;
+                        }
+                        pid = match tokio::select! {
+                            _ = cancellation.cancelled() => break,
+                            result = timeout(Duration::from_secs(3), find_shell(&sftp)) => result,
+                        } {
+                            Ok(Ok(value)) => Some(value),
+                            _ => {
+                                retry_at = Instant::now() + Duration::from_secs(2);
+                                continue;
+                            }
+                        };
+                    }
+                    let Some(shell_pid) = pid else { continue };
                     let result = tokio::select! {
                         _ = cancellation.cancelled() => break,
-                        result = timeout(Duration::from_secs(3), sftp.read_link(format!("/proc/{pid}/cwd"))) => result,
+                        result = timeout(Duration::from_secs(3), async {
+                            let active = active_shell(&sftp, shell_pid).await;
+                            sftp.read_link(format!("/proc/{active}/cwd")).await.map_err(|error| error.to_string())
+                        }) => result,
                     };
                     match result {
                         Ok(Ok(path)) if path.starts_with('/') => {
@@ -566,10 +584,30 @@ pub(super) async fn run(
                                 previous = path;
                             }
                         }
-                        // Unsupported procfs/SFTP must not affect the terminal.
-                        _ => { failures += 1; if failures >= 3 { break; } }
+                        // Re-resolve the shell process when the pid is gone or unreadable.
+                        _ => {
+                            failures += 1;
+                            if failures >= 3 {
+                                pid = None;
+                                previous.clear();
+                                failures = 0;
+                                retry_at = Instant::now() + Duration::from_secs(1);
+                            }
+                        }
                     }
                 }
+                let _ = timeout(Duration::from_secs(1), sftp.close()).await;
+            });
+
+            let stats_events = events.clone();
+            let stats_cancellation = control.cancellation.clone();
+            tokio::spawn(async move {
+                let setup = open_sftp(Some(stats_handle.as_ref()));
+                let sftp = tokio::select! {
+                    _ = stats_cancellation.cancelled() => return,
+                    result = setup => match result { Ok(sftp) => sftp, Err(_) => return },
+                };
+                super::stats::run(&sftp, &stats_events, &stats_cancellation).await;
                 let _ = timeout(Duration::from_secs(1), sftp.close()).await;
             });
         }
@@ -645,6 +683,25 @@ pub(super) async fn run(
                             let outcome = timeout(SFTP_TIMEOUT, outcome).await
                                 .unwrap_or_else(|_| Err("读取远端目录超时".into()));
                             let _ = reply.send(outcome);
+                        }
+                        Some(ActorCommand::CurrentDirectory { reply }) => {
+                            let handle = ssh.clone();
+                            tokio::spawn(async move {
+                                let outcome = async {
+                                    let sftp = open_sftp(handle.as_deref()).await?;
+                                    let result = async {
+                                        let root = find_shell(&sftp).await?;
+                                        let pid = active_shell(&sftp, root).await;
+                                        let path = sftp.read_link(format!("/proc/{pid}/cwd")).await.map_err(|error| error.to_string())?;
+                                        if path.starts_with('/') { Ok(path) } else { Err("远端未返回有效的当前目录".into()) }
+                                    };
+                                    let result = timeout(Duration::from_secs(4), result).await
+                                        .unwrap_or_else(|_| Err("获取终端当前目录超时".into()));
+                                    let _ = timeout(Duration::from_secs(1), sftp.close()).await;
+                                    result
+                                }.await;
+                                let _ = reply.send(outcome);
+                            });
                         }
                         Some(ActorCommand::Transfer { transfer, progress, reply }) => {
                             let sftp = match open_sftp(ssh.as_deref()).await {
@@ -739,7 +796,7 @@ pub(super) async fn run(
                                 break;
                             }
                         }
-                        Some(ActorCommand::Input(_)) | Some(ActorCommand::Resize { .. }) | Some(ActorCommand::ListDir { .. }) | Some(ActorCommand::Transfer { .. }) | Some(ActorCommand::Preview { .. }) => {}
+                        Some(ActorCommand::Input(_)) | Some(ActorCommand::Resize { .. }) | Some(ActorCommand::ListDir { .. }) | Some(ActorCommand::CurrentDirectory { .. }) | Some(ActorCommand::Transfer { .. }) | Some(ActorCommand::Preview { .. }) => {}
                         None => break,
                     }
                 }

@@ -201,6 +201,14 @@ pub async fn session_list_dir(
 }
 
 #[tauri::command]
+pub async fn session_current_dir(session_id: String, state: State<'_, AppState>) -> Result<String, String> {
+    let receiver = state.sessions.current_directory(&session_id)?;
+    receiver
+        .await
+        .map_err(|_| "session closed while reading working directory".to_string())?
+}
+
+#[tauri::command]
 pub async fn session_transfer(
     session_id: String,
     transfer: Transfer,

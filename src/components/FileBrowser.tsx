@@ -3,7 +3,7 @@ import { isTauri } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import Modal from "./Modal";
 import { open } from "@tauri-apps/plugin-dialog";
-import { chooseDownloadPath, previewFile, errorMessage, sessionListDir, sessionTransfer, type RemoteEntry } from "../lib/ipc";
+import { chooseDownloadPath, previewFile, errorMessage, sessionCurrentDir, sessionListDir, sessionTransfer, type RemoteEntry } from "../lib/ipc";
 import { clearFinishedUploads, enqueueUploads, useUploadQueue } from "../lib/uploadQueue";
 
 interface FileBrowserProps {
@@ -47,6 +47,8 @@ export default function FileBrowser({ backendId, connected, workingDirectory = n
   const [menu, setMenu] = useState<{ entry: RemoteEntry; x: number; y: number } | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [preview, setPreview] = useState<{ name: string; content: string } | null>(null);
+  const [editingPath, setEditingPath] = useState(false);
+  const [pathDraft, setPathDraft] = useState("");
   const browser = useRef<HTMLDivElement>(null);
   const transferBusy = useRef(false);
   const loadRequest = useRef(0);
@@ -174,6 +176,17 @@ export default function FileBrowser({ backendId, connected, workingDirectory = n
     finally { transferBusy.current = false; setTransfer(null); }
   };
 
+  const refresh = async () => {
+    if (!backendId) return;
+    let target = workingDirectory ?? path ?? ".";
+    try {
+      target = await sessionCurrentDir(backendId);
+    } catch {
+      // Fall back to the last known terminal directory when procfs is unavailable.
+    }
+    await load(target);
+  };
+
   const current = normalize(path ?? "/");
   const segments = current.split("/").filter(Boolean);
   const activeUpload = uploads.jobs.find((job) => job.state === "uploading");
@@ -187,25 +200,67 @@ export default function FileBrowser({ backendId, connected, workingDirectory = n
 
   return (
     <div className={`file-browser${dragging ? " is-drop-target" : ""}`} ref={browser}>
-      {connected && backendId && <div className="file-path">
-        <button type="button" className="file-up" disabled={!!transfer} onClick={() => void load(parentPath(current))} title="上级目录">
-          ↑
-        </button>
-        <button type="button" className="file-crumb" disabled={!!transfer} onClick={() => void load("/")} title="根目录">
-          /
-        </button>
-        {segments.map((segment, index) => {
-          const target = `/${segments.slice(0, index + 1).join("/")}/`;
-          return (
-            <button key={target} type="button" className="file-crumb" disabled={!!transfer} onClick={() => void load(target)}>
-              {segment}
-            </button>
-          );
-        })}
-        <button type="button" className="file-refresh" disabled={!!transfer} onClick={() => void load(path ?? ".")} title="刷新">
-          ↻
-        </button>
-      </div>}
+      {connected && backendId && (
+        <div
+          className={`file-path${editingPath ? " is-editing" : ""}`}
+          onClick={(event) => {
+            if (editingPath || (event.target as HTMLElement).closest("button, input")) return;
+            setPathDraft(current);
+            setEditingPath(true);
+          }}
+        >
+          <button type="button" className="file-up" disabled={!!transfer} onClick={() => void load(parentPath(current))} title="上级目录">
+            ↑
+          </button>
+          {editingPath ? (
+            <input
+              className="file-path-input"
+              aria-label="远程路径"
+              value={pathDraft}
+              autoFocus
+              spellCheck={false}
+              onChange={(event) => setPathDraft(event.currentTarget.value)}
+              onFocus={(event) => event.currentTarget.select()}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  const target = pathDraft.trim() || "/";
+                  setEditingPath(false);
+                  void load(target);
+                } else if (event.key === "Escape") {
+                  event.preventDefault();
+                  setEditingPath(false);
+                }
+              }}
+              onBlur={() => setEditingPath(false)}
+            />
+          ) : (
+            <>
+              <button type="button" className="file-crumb" disabled={!!transfer} onClick={() => void load("/")} title="根目录">
+                /
+              </button>
+              {segments.map((segment, index) => {
+                const target = `/${segments.slice(0, index + 1).join("/")}/`;
+                return (
+                  <button key={target} type="button" className="file-crumb" disabled={!!transfer} onClick={() => void load(target)}>
+                    {segment}
+                  </button>
+                );
+              })}
+              <span className="file-path-space" title="点击编辑完整路径" />
+            </>
+          )}
+          <button
+            type="button"
+            className="file-refresh"
+            disabled={!!transfer}
+            onClick={() => void refresh()}
+            title="刷新（跟随终端当前目录）"
+          >
+            ↻
+          </button>
+        </div>
+      )}
 
       <ul className="file-list">
         {(!connected || !backendId) && <li className="file-empty">先连接一台服务器，再查看远程文件。</li>}
@@ -263,7 +318,7 @@ export default function FileBrowser({ backendId, connected, workingDirectory = n
         </div>
         <progress className="file-upload-progress" aria-label="上传进度" max={100} value={percent ?? undefined} />
       </footer>
-      {preview && <Modal title={preview.name} onClose={() => setPreview(null)} width="wide">
+      {preview && <Modal title={preview.name} onClose={() => setPreview(null)} width="preview">
         <pre className="file-preview">{preview.content}</pre>
       </Modal>}
       {menu && (

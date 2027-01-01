@@ -20,31 +20,32 @@ import type {
   ProfileView,
   SessionEvent,
   SessionState,
+  SessionStats,
 } from "../types";
 import HostKeyDialog, { type HostKeyPrompt } from "./HostKeyDialog";
 
 const DARK_TERM = {
-  background: "#1e2422",
-  foreground: "#c9cfc9",
-  cursor: "#e6b455",
-  cursorAccent: "#1e2422",
-  selectionBackground: "#33484a",
-  black: "#232a28",
-  red: "#e06c75",
-  green: "#98c379",
-  yellow: "#e5c07b",
-  blue: "#61afef",
-  magenta: "#c678dd",
-  cyan: "#56b6c2",
-  white: "#c9cfc9",
-  brightBlack: "#6b7a75",
-  brightRed: "#ef8087",
-  brightGreen: "#a9d48c",
-  brightYellow: "#f0cd8a",
-  brightBlue: "#76bdf5",
-  brightMagenta: "#d290e8",
-  brightCyan: "#68c8d4",
-  brightWhite: "#eef3ef",
+  background: "#0b0f16",
+  foreground: "#e8eaed",
+  cursor: "#30d158",
+  cursorAccent: "#0b0f16",
+  selectionBackground: "#254a35",
+  black: "#1c2128",
+  red: "#ff6b6b",
+  green: "#30d158",
+  yellow: "#ffd60a",
+  blue: "#64d2ff",
+  magenta: "#bf5af2",
+  cyan: "#5ac8fa",
+  white: "#e8eaed",
+  brightBlack: "#7d8590",
+  brightRed: "#ff8585",
+  brightGreen: "#4be36f",
+  brightYellow: "#ffe14d",
+  brightBlue: "#8bdcff",
+  brightMagenta: "#d48bff",
+  brightCyan: "#7fd8ff",
+  brightWhite: "#ffffff",
 };
 
 const LIGHT_TERM = {
@@ -92,6 +93,7 @@ interface TerminalViewProps {
   onError: (sessionId: string, message: string) => void;
   onClosed: (sessionId: string, reason: string) => void;
   onDirectoryChange?: (sessionId: string, path: string) => void;
+  onStats?: (sessionId: string, stats: SessionStats) => void;
   onActivate: (sessionId: string) => void;
   onReconnect: (sessionId: string) => void;
   onClose: (sessionId: string) => void;
@@ -112,6 +114,7 @@ export default function TerminalView({
   onError,
   onClosed,
   onDirectoryChange,
+  onStats,
   onActivate,
   onReconnect,
   onClose,
@@ -125,13 +128,13 @@ export default function TerminalView({
   const fitNowRef = useRef<() => void>(() => undefined);
   const scheduleFitRef = useRef<() => void>(() => undefined);
   const sessionPromiseRef = useRef<Promise<string> | null>(null);
-  const callbacksRef = useRef({ onStateChange, onBackendId, onError, onClosed, onDirectoryChange, onActivate, onReconnect, onClose });
+  const callbacksRef = useRef({ onStateChange, onBackendId, onError, onClosed, onDirectoryChange, onStats, onActivate, onReconnect, onClose });
   const highlightRef = useRef(highlight);
   const [hostPrompt, setHostPrompt] = useState<HostKeyPrompt | null>(null);
 
   activeRef.current = active;
   highlightRef.current = highlight;
-  callbacksRef.current = { onStateChange, onBackendId, onError, onClosed, onDirectoryChange, onActivate, onReconnect, onClose };
+  callbacksRef.current = { onStateChange, onBackendId, onError, onClosed, onDirectoryChange, onStats, onActivate, onReconnect, onClose };
 
   useEffect(() => {
     const container = containerRef.current;
@@ -336,6 +339,15 @@ export default function TerminalView({
       switch (event.type) {
         case "working_directory":
           callbacksRef.current.onDirectoryChange?.(sessionId, event.path);
+          break;
+        case "stats":
+          callbacksRef.current.onStats?.(sessionId, {
+            latencyMs: event.latency_ms,
+            cpuPercent: event.cpu_percent,
+            memoryPercent: event.memory_percent,
+            memoryUsedMb: event.memory_used_mb,
+            memoryTotalMb: event.memory_total_mb,
+          });
           break;
         case "state":
           callbacksRef.current.onStateChange(sessionId, event.state);

@@ -8,7 +8,7 @@ interface ModalProps {
   onClose?: () => void;
   closeDisabled?: boolean;
   dismissOnOverlay?: boolean;
-  width?: "narrow" | "normal" | "wide";
+  width?: "narrow" | "normal" | "wide" | "preview";
 }
 
 const FOCUSABLE =

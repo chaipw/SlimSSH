@@ -54,6 +54,10 @@ export function sessionListDir(sessionId: string, path: string): Promise<{ path:
   return invoke("session_list_dir", { sessionId, path });
 }
 
+export function sessionCurrentDir(sessionId: string): Promise<string> {
+  return invoke<string>("session_current_dir", { sessionId });
+}
+
 export function sessionTransfer(
   sessionId: string,
   transfer: { kind: "download"; remote: string; local: string } | { kind: "upload"; directory: string; local: string },

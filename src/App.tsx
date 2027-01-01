@@ -5,12 +5,13 @@ import ProfileList from "./components/ProfileList";
 import FileBrowser from "./components/FileBrowser";
 import SessionTabs from "./components/SessionTabs";
 import TerminalView from "./components/TerminalView";
-import TitleBar, { type ThemeMode } from "./components/TitleBar";
+import TitleBar from "./components/TitleBar";
 import { deleteProfile, errorMessage, listProfiles, saveProfile } from "./lib/ipc";
 import type {
   ProfileSavePayload,
   ProfileView,
   SessionState,
+  SessionStats,
   WorkspaceSession,
 } from "./types";
 
@@ -49,6 +50,7 @@ function newWorkspaceSession(profile: ProfileView, instance: number): WorkspaceS
     closedReason: null,
     backendId: null,
     workingDirectory: null,
+    stats: null,
   };
 }
 
@@ -80,15 +82,9 @@ export default function App() {
   const [activeId, setActiveId] = useState<string | null>(null);
   const [highlight, setHighlight] = useState(() => localStorage.getItem("slimssh:highlight") !== "off");
   const [sidebarTab, setSidebarTab] = useState<"connections" | "files">("connections");
+  const [profileQuery, setProfileQuery] = useState("");
+  const [profileSearchOpen, setProfileSearchOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => localStorage.getItem("slimssh:sidebar-collapsed") === "true");
-  const [theme, setTheme] = useState<ThemeMode>(() =>
-    localStorage.getItem("slimssh:theme") === "light" ? "light" : "dark",
-  );
-
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-    localStorage.setItem("slimssh:theme", theme);
-  }, [theme]);
 
   useEffect(() => {
     localStorage.setItem(DISPLAY_STORAGE, JSON.stringify(displaySizes));
@@ -97,10 +93,6 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem("slimssh:sidebar-collapsed", String(sidebarCollapsed));
   }, [sidebarCollapsed]);
-
-  const toggleTheme = useCallback(() => {
-    setTheme((current) => (current === "dark" ? "light" : "dark"));
-  }, []);
 
   const toggleHighlight = () => {
     setHighlight((current) => {
@@ -266,6 +258,10 @@ export default function App() {
     setSessions((current) => current.map((session) => session.id === id ? { ...session, workingDirectory: path } : session));
   }, []);
 
+  const handleStats = useCallback((id: string, stats: SessionStats) => {
+    setSessions((current) => current.map((session) => session.id === id ? { ...session, stats } : session));
+  }, []);
+
   const sessionTabs = sessions.map((session) => ({
     id: session.id,
     name: session.instance === 1 ? session.profile.name : `${session.profile.name} (${session.instance})`,
@@ -285,27 +281,75 @@ export default function App() {
       "--term-gutter-font-size": `${displaySizes.gutter}px`,
       "--session-tab-font-size": `${displaySizes.tabs}px`,
     } as CSSProperties}>
-      <TitleBar theme={theme} onToggleTheme={toggleTheme} onOpenSettings={() => setDisplaySettingsOpen(true)}
-        sidebarCollapsed={sidebarCollapsed} onToggleSidebar={() => setSidebarCollapsed((current) => !current)} />
+      <div className="app-aurora" aria-hidden="true">
+        <span className="a1" /><span className="a2" /><span className="a3" /><span className="a4" />
+      </div>
+      <TitleBar
+        connection={activeSession ? {
+          status: statusLabel(activeSession),
+          detail: `${activeSession.profile.username}@${activeSession.profile.host}:${activeSession.profile.port}`,
+          warn: Boolean(activeSession.error || activeSession.closedReason),
+          ready: activeSession.state === "ready" && !activeSession.error && !activeSession.closedReason,
+        } : null}
+        onOpenSettings={() => setDisplaySettingsOpen(true)}
+        sidebarCollapsed={sidebarCollapsed}
+        onToggleSidebar={() => setSidebarCollapsed((current) => !current)}
+        split={Boolean(split)}
+        canSplit={sessions.length >= 2}
+        onToggleSplit={toggleSplit}
+      />
 
       <div className="app-body">
       <aside id="slimssh-sidebar" className="sidebar" aria-label="侧栏" hidden={sidebarCollapsed}>
-        <nav className="sidebar-tabs">
-          <button
-            type="button"
-            className={`sidebar-tab${sidebarTab === "connections" ? " is-active" : ""}`}
-            onClick={() => setSidebarTab("connections")}
-          >
-            连接
-          </button>
-          <button
-            type="button"
-            className={`sidebar-tab${sidebarTab === "files" ? " is-active" : ""}`}
-            onClick={() => setSidebarTab("files")}
-          >
-            文件
-          </button>
-        </nav>
+        <div className="sidebar-toolbar">
+          <nav className="sidebar-tabs" aria-label="侧栏视图">
+            <button
+              type="button"
+              className={`sidebar-tab${sidebarTab === "connections" ? " is-active" : ""}`}
+              onClick={() => setSidebarTab("connections")}
+            >
+              连接
+            </button>
+            <button
+              type="button"
+              className={`sidebar-tab${sidebarTab === "files" ? " is-active" : ""}`}
+              onClick={() => setSidebarTab("files")}
+            >
+              文件
+            </button>
+          </nav>
+          {sidebarTab === "connections" && (
+            <>
+              <span className="sidebar-toolbar-spacer" />
+              <button
+                type="button"
+                className={`sidebar-icon-button${profileSearchOpen ? " is-active" : ""}`}
+                aria-label="搜索连接"
+                title="搜索连接"
+                aria-pressed={profileSearchOpen}
+                onClick={() => {
+                  if (profileSearchOpen) {
+                    setProfileQuery("");
+                    setProfileSearchOpen(false);
+                  } else {
+                    setProfileSearchOpen(true);
+                  }
+                }}
+              >
+                <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4" /><path d="m10 10 3 3" /></svg>
+              </button>
+              <button
+                type="button"
+                className="sidebar-icon-button is-primary"
+                aria-label="新建连接"
+                title="新建连接"
+                onClick={() => setEditor({ mode: "new" })}
+              >
+                <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg>
+              </button>
+            </>
+          )}
+        </div>
         {sidebarTab === "connections" ? (
           <ProfileList
             profiles={profiles}
@@ -318,6 +362,13 @@ export default function App() {
               setDeleting(profile);
             }}
             onConnect={connect}
+            query={profileQuery}
+            onQueryChange={setProfileQuery}
+            searchOpen={profileSearchOpen}
+            onCloseSearch={() => {
+              setProfileQuery("");
+              setProfileSearchOpen(false);
+            }}
           />
         ) : (
           <FileBrowser
@@ -333,19 +384,8 @@ export default function App() {
       <main className="workspace">
         <header className="workspace-header">
           <div className="workspace-title">
-            <span className="eyebrow">TERMINAL WORKSPACE</span>
-            <strong>{activeSession?.profile.name ?? "终端工作台"}</strong>
+            <strong>{activeSession ? `${activeSession.profile.username}@${activeSession.profile.host}:${activeSession.profile.port}` : "终端工作台"}</strong>
           </div>
-          {activeSession ? (
-            <div className="connection-summary">
-              <span className={`summary-dot${activeSession.error || activeSession.closedReason ? " amber" : activeSession.state === "ready" ? " cyan" : ""}`} aria-hidden="true" />
-              <span>{statusLabel(activeSession)}</span>
-              <span className="summary-divider" aria-hidden="true" />
-              <code>{activeSession.profile.username}@{activeSession.profile.host}:{activeSession.profile.port}</code>
-            </div>
-          ) : (
-            <span className="workspace-idle"><span className="status-led" aria-hidden="true" /> 本地终端待命</span>
-          )}
         </header>
 
         {sessionTabs.length > 0 && (
@@ -377,12 +417,6 @@ export default function App() {
                         <option key={tab.id} value={tab.id}>{tab.name}</option>
                       ))}
                     </select>
-                  )}
-                  {side !== "left" && (
-                    <button type="button" className="button button-small split-toggle" aria-pressed={!!split}
-                      disabled={sessions.length < 2} onClick={toggleSplit}>
-                      {split ? "退出分屏" : "左右分屏"}
-                    </button>
                   )}
                 </div>
               );
@@ -441,7 +475,7 @@ export default function App() {
                 focused={session.id === activeId}
                 side={split ? (session.id === split.right ? "right" : "left") : undefined}
                 highlight={highlight}
-                theme={theme}
+                theme="dark"
                 fontSize={displaySizes.terminal}
                 gutterFontSize={displaySizes.gutter}
                 onStateChange={handleStateChange}
@@ -449,6 +483,7 @@ export default function App() {
                 onError={handleSessionError}
                 onClosed={handleSessionClosed}
                 onDirectoryChange={handleDirectoryChange}
+                onStats={handleStats}
                 onActivate={setActiveId}
                 onReconnect={reconnect}
                 onClose={closeSession}
@@ -458,7 +493,19 @@ export default function App() {
         )}
 
         <footer className="workspace-statusbar">
-          <span><i className={`status-led${activeSession?.state === "ready" && !activeSession.error ? " ready" : ""}`} />{activeSession ? statusLabel(activeSession) : "无活动会话"}</span>
+          <span>
+            <i className={`status-led${activeSession?.state === "ready" && !activeSession.error ? " ready" : ""}`} />
+            {activeSession ? statusLabel(activeSession) : "无活动会话"}
+            {activeSession?.stats && (
+              <span className="status-metrics">
+                <span className="status-metric">延迟 <b>{activeSession.stats.latencyMs} ms</b></span>
+                <span className="status-metric">CPU <b>{activeSession.stats.cpuPercent === null ? "--" : `${Math.round(activeSession.stats.cpuPercent)}%`}</b></span>
+                <span className="status-metric" title={`已用 ${activeSession.stats.memoryUsedMb} MB / 共 ${activeSession.stats.memoryTotalMb} MB`}>
+                  内存 <b>{Math.round(activeSession.stats.memoryPercent)}%</b>
+                </span>
+              </span>
+            )}
+          </span>
           <div>
             <button
               type="button"

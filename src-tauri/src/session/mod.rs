@@ -2,6 +2,7 @@ mod actor;
 mod directory;
 mod manager;
 mod output;
+mod stats;
 mod x11;
 mod transfer;
 

@@ -46,8 +46,24 @@ export interface HostKeyMismatchEvent {
   actual: string;
 }
 
+export interface SessionStats {
+  latencyMs: number;
+  cpuPercent: number | null;
+  memoryPercent: number;
+  memoryUsedMb: number;
+  memoryTotalMb: number;
+}
+
 export type SessionEvent =
   | { type: "working_directory"; path: string }
+  | {
+      type: "stats";
+      latency_ms: number;
+      cpu_percent: number | null;
+      memory_percent: number;
+      memory_used_mb: number;
+      memory_total_mb: number;
+    }
   | { type: "state"; state: SessionState }
   | HostKeyRequiredEvent
   | HostKeyMismatchEvent
@@ -64,4 +80,5 @@ export interface WorkspaceSession {
   closedReason: string | null;
   backendId: string | null;
   workingDirectory: string | null;
+  stats: SessionStats | null;
 }
